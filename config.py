@@ -2,19 +2,15 @@ cfg = {
     "train_data_path": "data/processed/train_all.csv",
     "result_dir": "result",
 
-    'dataset_name': 'NASA',
+    'dataset_name': 'CALCE',
     'data_folder': 'data/processed',
 
     'dataset_map': {
-        'NASA': 'train_all_16feat.csv',
-        'HUST': 'hust_12batteries.csv',
-        'MIT': 'mit_12feat.csv',
-        'XJTU': 'xjtu_5batteries.csv',
-        'CALCE': 'calce_12feat.csv'
+        'CALCE': 'calce_16feat.csv'
     },
 
 
-    'input_size': 14,  # CALCE 是 14 列（含 cycle + battery_id），实际特征 12 维
+    'input_size': 16,  # CALCE 16维特征（去掉cycle/battery_id/capacity/SOH后）
     'window_size': 10,
     'batch_size': 32,
     'hidden_size': 128,

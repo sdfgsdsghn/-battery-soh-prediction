@@ -111,7 +111,7 @@ def main():
 
     print(f"\n 正在加载数据集:【{dataset_name}】 -> {filename}")
 
-    selected_batteries = ['B0005']
+    selected_batteries = ['CS2_35', 'CS2_36', 'CS2_37', 'CS2_38']
 
     data_preparer = BatteryTrainer(None)
     X, y, last_caps = data_preparer.prepare_data(
