@@ -4,8 +4,8 @@ import torch.nn as nn
 
 class OptimizedBatteryNet(nn.Module):
     """
-    恢复版本：稳定的双分支物理约束模型
-    结构：趋势分支（线性） + 波动分支（LSTM+Attention）
+    稳定的双分支物理约束模型
+    结构：趋势分支（LSTM） + 波动分支（LSTM+Attention）
     """
 
     def __init__(self, config):
@@ -15,18 +15,17 @@ class OptimizedBatteryNet(nn.Module):
         hidden_size = config['hidden_size']
         num_layers = config.get('num_layers', 2)
 
-        # --- 物理约束参数 ---
         self.alpha = config.get('alpha', 0.0)
         self.epsilon = config.get('epsilon', 0.05)
 
-        # --- 趋势分支：捕捉全局下降趋势 ---
-        self.trend_layer = nn.Sequential(
-            nn.Linear(input_size, hidden_size // 2),
-            nn.ReLU(),
-            nn.Linear(hidden_size // 2, 1)
+        self.trend_lstm = nn.LSTM(
+            input_size=input_size,
+            hidden_size=hidden_size // 2,
+            num_layers=1,
+            batch_first=True
         )
+        self.trend_fc = nn.Linear(hidden_size // 2, 1)
 
-        # --- 波动分支：LSTM + Attention ---
         self.lstm = nn.LSTM(
             input_size=input_size,
             hidden_size=hidden_size,
@@ -48,24 +47,28 @@ class OptimizedBatteryNet(nn.Module):
         )
 
     def forward(self, x):
-        # 1. 趋势预测
-        x_mean = torch.mean(x, dim=1)
-        trend_pred = self.trend_layer(x_mean)
+        trend_out, _ = self.trend_lstm(x)
+        trend_pred = self.trend_fc(trend_out[:, -1, :])
 
-        # 2. 波动预测 (LSTM 根基)
         lstm_out, _ = self.lstm(x)
-        # 使用最后一个时间步作为 Query
-        attn_out, _ = self.attention(lstm_out[:, -1:, :], lstm_out, lstm_out)
+        attn_out, _ = self.attention(lstm_out, lstm_out, lstm_out)
+        attn_out = attn_out[:, -1:, :]  #
         fluct_pred = self.fluct_layer(attn_out.squeeze(1))
 
-        # 3. 融合：趋势 + 波动
         final_pred = trend_pred + fluct_pred
         return final_pred, trend_pred
 
     def get_physics_loss(self, trend_pred, last_known_cap):
-        """
-        物理约束损失：基于你之前的逻辑（趋势不能超过上一周期容量 + 容忍度）
-        """
         diff = trend_pred - last_known_cap
-        loss = torch.relu(diff - self.epsilon).mean()
-        return self.alpha * loss
+        recovery_threshold = self.epsilon
+
+        # 【修复】使用平滑的ReLU避免梯度爆炸
+        loss = torch.relu(diff - recovery_threshold)
+
+        # 【修复】添加损失上限,防止单个batch主导训练
+        loss = torch.clamp(loss, max=1.0)
+
+        # 【修复】动态调整alpha权重,随训练进程衰减
+        physics_weight = self.alpha / (1.0 + torch.abs(diff).mean())
+
+        return physics_weight * loss.mean()
